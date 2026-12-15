@@ -93,7 +93,7 @@ SLANG_TRIVIA_DB = [
     {"required_level": 3, "title": "Once in a blue moon", "meaning": "「めったにない」「ごくたまに」", "desc": "頻度が極めて低いことを表します。", "example": "I only eat fast food once in a blue moon."},
     {"required_level": 3, "title": "Ghost someone", "meaning": "「既読無視する」「連絡を絶つ」", "desc": "連絡を一切絶つことを表す現代スラングです。", "example": "I thought we were friends, but he totally ghosted me."},
     {"required_level": 3, "title": "Flex", "meaning": "「自慢する」「見せびらかす」", "desc": "持ち物や実績を自慢する時に使います。", "example": "Stop flexing your new sneakers!"},
-    {"required_level": 3, "title": "Low-key", "meaning": "「ひそかに」「ちょっとだけ」", "desc": "控えめに、あるいは「実はちょっと〜なんだよね」というニュアンスです。", "example": "I'm low-key excited for tomorrow's trip."},
+    {"required_level": 3, "title": "Low-key", "meaning": "「ひそかに」「ちょっとだけ」", "desc": "控えめに、あるいは—「実はちょっと〜なんだよね」というニュアンスです。", "example": "I'm low-key excited for tomorrow's trip."},
     {"required_level": 3, "title": "High-key", "meaning": "「めっちゃ」「隠さずに」", "desc": "隠しきれないほど強い気持ちを表すスラングです。", "example": "I high-key love this new song!"},
     {"required_level": 3, "title": "Cut corners", "meaning": "「手抜きをする」「手間を省く」", "desc": "楽をするために大事な手順を省くという意味になります。", "example": "Don't cut corners when you build a house."},
     {"required_level": 3, "title": "Bite the bullet", "meaning": "「嫌なことを我慢してやり遂げる」", "desc": "困難に耐えてやり抜く表現です。", "example": "I hate dentists, but I'll bite the bullet and go."},
@@ -384,7 +384,7 @@ EXAMPLE_SENTENCES = {
     "nature": ("I love walking in (   ) on weekends.", "週末に自然の中を歩くのが大好きです。"),
     "ecology": ("She studies marine (   ) at university.", "彼女は大学で海洋生態学を学んでいます。"),
     "pollution": ("Air (   ) is a big problem in large cities.", "大気汚染は大都市における大きな問題です。"),
-    "climate": ("This region has a mild and pleasant (   ).", "その地域は温暖で快適な気候です。"),
+    "climate": ("This region has a mild and pleasant (   ).", "この地域は温暖で快適な気候です。"),
     "international": ("English is an (   ) language.", "英語は国際的な言語です。"),
     "worldwide": ("The singer has millions of fans (   ).", "その歌手には世界中に何百万ものファンがいます。"),
     "universal": ("Music is often called a (   ) language.", "音楽は普遍的な言語と呼ばれます。"),
@@ -577,7 +577,7 @@ def build_related_db(groups):
 
 related_vocabulary_db = build_related_db(RELATED_WORD_GROUPS)
 
-# セッション状態の初期化（ファイルから読み込み）
+# ── セッション状態の初期化（ファイルから読み込み ＆ 安全装置） ──
 if "vocabulary" not in st.session_state:
     vocab, stamps, answered, correct, wrongs = load_data()
     st.session_state.vocabulary = vocab
@@ -586,6 +586,10 @@ if "vocabulary" not in st.session_state:
     st.session_state.stats_total_correct = correct
     st.session_state.wrong_words = wrongs
 
+if "wrong_words" not in st.session_state:
+    st.session_state.wrong_words = []
+if "last_added_word" not in st.session_state:
+    st.session_state.last_added_word = None
 if "slang_index" not in st.session_state:
     st.session_state.slang_index = 0
 if "quiz_state" not in st.session_state:
@@ -791,7 +795,6 @@ def run_quiz(quiz_type, target_words=None):
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
                             st.session_state.last_result = "correct"
-                            # 間違えたリストに入っていれば正解したので削除
                             if current_word in st.session_state.wrong_words:
                                 st.session_state.wrong_words.remove(current_word)
                         else:
@@ -920,26 +923,33 @@ elif menu == "❌ 間違えた問題の復習":
 
 elif menu == "単語を追加する":
     st.subheader("➕ 新しい単語の追加")
-    new_eng = st.text_input("英語 / 熟語").strip().lower()
-    new_jp = st.text_input("意味").strip()
+    
+    with st.form("add_word_form"):
+        new_eng = st.text_input("英語 / 熟語").strip().lower()
+        new_jp = st.text_input("意味").strip()
+        submitted = st.form_submit_button("追加する")
 
-    if st.button("追加する"):
+    if submitted:
         if new_eng and new_jp:
             st.session_state.vocabulary[new_eng] = new_jp
+            st.session_state.last_added_word = new_eng
             save_data()
             st.success(f"「{new_eng} : {new_jp}」を追加しました！")
-            
-            if new_eng in related_vocabulary_db:
-                st.info("💡 この単語に関連する派生語・類義語があります！")
-                for r_eng, r_jp in related_vocabulary_db[new_eng]:
-                    if r_eng not in st.session_state.vocabulary:
-                        if st.button(f"追加: {r_eng} ({r_jp})", key=f"add_rel_{r_eng}"):
-                            st.session_state.vocabulary[r_eng] = r_jp
-                            save_data()
-                            st.success(f"「{r_eng}」も追加しました！")
-                            st.rerun()
         else:
             st.error("英語と意味の両方を入力してください。")
+
+    # 関連語の自動提案（セッションに保持した直近追加の単語をベースに表示）
+    last_added = st.session_state.get("last_added_word", None)
+    if last_added and last_added in related_vocabulary_db:
+        st.markdown("---")
+        st.info(f"💡 「{last_added}」に関連する派生語・類義語があります！")
+        for r_eng, r_jp in related_vocabulary_db[last_added]:
+            if r_eng not in st.session_state.vocabulary:
+                if st.button(f"追加: {r_eng} ({r_jp})", key=f"add_rel_{r_eng}"):
+                    st.session_state.vocabulary[r_eng] = r_jp
+                    save_data()
+                    st.success(f"「{r_eng}」も追加しました！")
+                    st.rerun()
 
 elif menu == "登録単語の一覧・削除":
     st.subheader(f"📖 登録単語一覧 ({len(st.session_state.vocabulary)}語)")
