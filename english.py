@@ -28,6 +28,34 @@ DEFAULT_VOCABULARY = {
     "economy": "経済"
 }
 
+# ── データの読み込み・保存関数 ──
+def load_data():
+    if os.path.exists(DATA_FILE):
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return (
+                    data.get("vocabulary", dict(DEFAULT_VOCABULARY)),
+                    data.get("stamped_dates", []),
+                    data.get("stats_total_answered", 0),
+                    data.get("stats_total_correct", 0),
+                    data.get("wrong_words", [])
+                )
+        except Exception:
+            pass
+    return dict(DEFAULT_VOCABULARY), [], 0, 0, []
+
+def save_data():
+    data = {
+        "vocabulary": st.session_state.vocabulary,
+        "stamped_dates": st.session_state.stamped_dates,
+        "stats_total_answered": st.session_state.stats_total_answered,
+        "stats_total_correct": st.session_state.stats_total_correct,
+        "wrong_words": st.session_state.wrong_words
+    }
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=4)
+
 # 称号・ランク定義
 RANK_TIERS = [
     {"level": 1, "icon": "🌱", "title": "ビギナー学習者", "color": "#8FBC8F", "min_total": 0, "min_streak": 0},
@@ -356,7 +384,7 @@ EXAMPLE_SENTENCES = {
     "nature": ("I love walking in (   ) on weekends.", "週末に自然の中を歩くのが大好きです。"),
     "ecology": ("She studies marine (   ) at university.", "彼女は大学で海洋生態学を学んでいます。"),
     "pollution": ("Air (   ) is a big problem in large cities.", "大気汚染は大都市における大きな問題です。"),
-    "climate": ("This region has a mild and pleasant (   ).", "この地域は温暖で快適な気候です。"),
+    "climate": ("This region has a mild and pleasant (   ).", "その地域は温暖で快適な気候です。"),
     "international": ("English is an (   ) language.", "英語は国際的な言語です。"),
     "worldwide": ("The singer has millions of fans (   ).", "その歌手には世界中に何百万ものファンがいます。"),
     "universal": ("Music is often called a (   ) language.", "音楽は普遍的な言語と呼ばれます。"),
@@ -549,15 +577,15 @@ def build_related_db(groups):
 
 related_vocabulary_db = build_related_db(RELATED_WORD_GROUPS)
 
-# セッション状態の初期化
+# セッション状態の初期化（ファイルから読み込み）
 if "vocabulary" not in st.session_state:
-    st.session_state.vocabulary = dict(DEFAULT_VOCABULARY)
-if "stamped_dates" not in st.session_state:
-    st.session_state.stamped_dates = []
-if "stats_total_answered" not in st.session_state:
-    st.session_state.stats_total_answered = 0
-if "stats_total_correct" not in st.session_state:
-    st.session_state.stats_total_correct = 0
+    vocab, stamps, answered, correct, wrongs = load_data()
+    st.session_state.vocabulary = vocab
+    st.session_state.stamped_dates = stamps
+    st.session_state.stats_total_answered = answered
+    st.session_state.stats_total_correct = correct
+    st.session_state.wrong_words = wrongs
+
 if "slang_index" not in st.session_state:
     st.session_state.slang_index = 0
 if "quiz_state" not in st.session_state:
@@ -604,6 +632,7 @@ menu = st.sidebar.radio("移動先を選択", [
     "クイズ：意味→英語",
     "クイズ：スペル入力",
     "クイズ：例文穴埋め",
+    "❌ 間違えた問題の復習",
     "単語を追加する",
     "登録単語の一覧・削除",
     "成績・スタッツ"
@@ -628,38 +657,41 @@ if menu == "ホーム（メイン）":
         if today_str not in st.session_state.stamped_dates:
             st.session_state.stamped_dates.append(today_str)
             st.session_state.stamped_dates.sort()
+            save_data()
             st.success("★ 本日の学習スタンプを獲得しました！")
             st.rerun()
         else:
             st.info("本日のスタンプはすでに獲得済みです！")
 
-    # スタンプカレンダーの表示
+    # スタンプカレンダー（スマホ対応レスポンシブHTML表示）
     st.markdown("### 📅 学習スタンプカレンダー")
     now = date.today()
     cal = calendar.monthcalendar(now.year, now.month)
-    month_name = now.strftime("%Y年 %m月")
-    
-    st.write(f"**{month_name}**")
-    
-    # 曜日ヘッダー
-    cols = st.columns(7)
-    days_of_week = ["月", "火", "水", "木", "金", "土", "日"]
-    for i, d in enumerate(days_of_week):
-        cols[i].markdown(f"<div style='text-align: center; font-weight: bold;'>{d}</div>", unsafe_allow_html=True)
-        
     stamped_set = set(st.session_state.stamped_dates)
     
+    cal_html = f"""
+    <div style="overflow-x: auto; background-color: #111; padding: 10px; border-radius: 8px; border: 1px solid #333;">
+        <div style="text-align: center; font-weight: bold; margin-bottom: 8px; color: #fff;">{now.year}年 {now.month}月</div>
+        <table style="width: 100%; border-collapse: collapse; text-align: center; color: #fff; font-size: 14px;">
+            <tr>
+                <th style="color: #ff69b4;">月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th><th style="color: #00ced1;">日</th>
+            </tr>
+    """
     for week in cal:
-        cols = st.columns(7)
-        for i, day in enumerate(week):
+        cal_html += "<tr>"
+        for day in week:
             if day == 0:
-                cols[i].markdown("<div style='text-align: center; color: #ccc;'>-</div>", unsafe_allow_html=True)
+                cal_html += "<td style='padding: 6px; color: #555;'>-</td>"
             else:
                 d_str = f"{now.year}-{now.month:02d}-{day:02d}"
                 if d_str in stamped_set:
-                    cols[i].markdown(f"<div style='text-align: center; background-color: #d1e7dd; border-radius: 4px; padding: 4px;'>🌟<br><small>{day}</small></div>", unsafe_allow_html=True)
+                    cal_html += f"<td style='padding: 6px; background-color: #1e4620; border-radius: 4px; color: #52b788; font-weight: bold;'>🌟<br>{day}</td>"
                 else:
-                    cols[i].markdown(f"<div style='text-align: center; padding: 4px;'>{day}</div>", unsafe_allow_html=True)
+                    cal_html += f"<td style='padding: 6px;'>{day}</td>"
+        cal_html += "</tr>"
+    cal_html += "</table></div>"
+    
+    st.markdown(cal_html, unsafe_allow_html=True)
 
     # 豆知識・スラングカード表示
     unlocked_topics = [t for t in SLANG_TRIVIA_DB if cur_tier["level"] >= t["required_level"]]
@@ -688,25 +720,34 @@ if menu == "ホーム（メイン）":
         if t_key not in st.session_state.vocabulary:
             if st.button("＋ このトピックを単語帳に追加する"):
                 st.session_state.vocabulary[t_key] = current_topic["meaning"].replace("「", "").replace("」", "").split("／")[0]
+                save_data()
                 st.success(f"「{current_topic['title']}」を単語帳に追加しました！")
                 st.rerun()
 
-# ── クイズ処理（共通関数） ──
-def run_quiz(quiz_type):
+# ── クイズ処理（共通関数・正誤判定＋間違い直し対応） ──
+def run_quiz(quiz_type, target_words=None):
     vocab = st.session_state.vocabulary
-    if len(vocab) < 4 and quiz_type != "spelling":
+    
+    if target_words is None:
+        words = list(vocab.keys())
+    else:
+        words = target_words
+
+    if len(words) < 4 and quiz_type != "spelling" and target_words is None:
         st.warning("クイズを始めるには、単語が4つ以上必要です。")
+        return
+    elif len(words) == 0:
+        st.info("現在、対象となる単語がありません！")
         return
 
     if st.session_state.quiz_state is None:
-        words = list(vocab.keys())
         if quiz_type == "fill_blank":
             words = [w for w in words if w.lower() in EXAMPLE_SENTENCES]
             if not words:
                 st.warning("穴埋め問題に対応する例文データがありません。")
                 return
         random.shuffle(words)
-        st.session_state.quiz_words = words[:5]
+        st.session_state.quiz_words = words[:min(5, len(words))]
         st.session_state.quiz_index = 0
         st.session_state.quiz_score = 0
         st.session_state.quiz_state = "playing"
@@ -719,9 +760,22 @@ def run_quiz(quiz_type):
 
         if idx < len(words):
             current_word = words[idx]
-            correct_meaning = vocab[current_word]
+            correct_meaning = vocab.get(current_word, "意味不明")
 
             st.write(f"**第 {idx + 1} 問 / 全 {len(words)} 問**")
+
+            # フィードバック表示エリア
+            if "last_result" in st.session_state:
+                if st.session_state.last_result == "correct":
+                    st.success("🎉 正解です！素晴らしい！")
+                else:
+                    st.error(f"❌ 不正解... 正解は 「{st.session_state.last_correct_ans}」 でした。")
+                
+                if st.button("次へ進む ➔", use_container_width=True):
+                    del st.session_state.last_result
+                    st.session_state.quiz_index += 1
+                    st.rerun()
+                return
 
             if quiz_type == "normal":
                 st.markdown(f"### 🔤 {current_word.upper()}")
@@ -734,12 +788,18 @@ def run_quiz(quiz_type):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_meaning:
-                            st.success("正解です！ 🎉")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
+                            st.session_state.last_result = "correct"
+                            # 間違えたリストに入っていれば正解したので削除
+                            if current_word in st.session_state.wrong_words:
+                                st.session_state.wrong_words.remove(current_word)
                         else:
-                            st.error(f"不正解... 正解は「{correct_meaning}」でした。")
-                        st.session_state.quiz_index += 1
+                            st.session_state.last_result = "wrong"
+                            st.session_state.last_correct_ans = f"{current_word.upper()} : {correct_meaning}"
+                            if current_word not in st.session_state.wrong_words:
+                                st.session_state.wrong_words.append(current_word)
+                        save_data()
                         st.rerun()
 
             elif quiz_type == "meaning_to_eng":
@@ -754,12 +814,17 @@ def run_quiz(quiz_type):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_choice:
-                            st.success("正解です！ 🎉")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
+                            st.session_state.last_result = "correct"
+                            if current_word in st.session_state.wrong_words:
+                                st.session_state.wrong_words.remove(current_word)
                         else:
-                            st.error(f"不正解... 正解は「{correct_choice}」でした。")
-                        st.session_state.quiz_index += 1
+                            st.session_state.last_result = "wrong"
+                            st.session_state.last_correct_ans = f"{correct_choice}"
+                            if current_word not in st.session_state.wrong_words:
+                                st.session_state.wrong_words.append(current_word)
+                        save_data()
                         st.rerun()
 
             elif quiz_type == "spelling":
@@ -768,12 +833,17 @@ def run_quiz(quiz_type):
                 if st.button("回答する"):
                     st.session_state.stats_total_answered += 1
                     if user_input.strip().lower() == current_word.lower():
-                        st.success("正解です！ 🎉")
                         st.session_state.quiz_score += 1
                         st.session_state.stats_total_correct += 1
+                        st.session_state.last_result = "correct"
+                        if current_word in st.session_state.wrong_words:
+                            st.session_state.wrong_words.remove(current_word)
                     else:
-                        st.error(f"不正解... 正解は「{current_word.upper()}」です。")
-                    st.session_state.quiz_index += 1
+                        st.session_state.last_result = "wrong"
+                        st.session_state.last_correct_ans = f"{current_word.upper()}"
+                        if current_word not in st.session_state.wrong_words:
+                            st.session_state.wrong_words.append(current_word)
+                    save_data()
                     st.rerun()
 
             elif quiz_type == "fill_blank":
@@ -791,12 +861,17 @@ def run_quiz(quiz_type):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_choice:
-                            st.success("正解です！ 🎉")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
+                            st.session_state.last_result = "correct"
+                            if current_word in st.session_state.wrong_words:
+                                st.session_state.wrong_words.remove(current_word)
                         else:
-                            st.error(f"不正解... 正解は「{correct_choice}」でした。")
-                        st.session_state.quiz_index += 1
+                            st.session_state.last_result = "wrong"
+                            st.session_state.last_correct_ans = f"{correct_choice}"
+                            if current_word not in st.session_state.wrong_words:
+                                st.session_state.wrong_words.append(current_word)
+                        save_data()
                         st.rerun()
         else:
             st.session_state.quiz_state = "result"
@@ -810,9 +885,12 @@ def run_quiz(quiz_type):
         if today_str not in st.session_state.stamped_dates:
             st.session_state.stamped_dates.append(today_str)
             st.session_state.stamped_dates.sort()
+            save_data()
             st.balloons()
 
         if st.button("ホームに戻る"):
+            if "last_result" in st.session_state:
+                del st.session_state.last_result
             st.session_state.quiz_state = None
             st.rerun()
 
@@ -832,6 +910,14 @@ elif menu == "クイズ：例文穴埋め":
     st.subheader("📖 例文の穴埋め問題")
     run_quiz("fill_blank")
 
+elif menu == "❌ 間違えた問題の復習":
+    st.subheader("❌ 間違えた問題の復習（間違い直し）")
+    if not st.session_state.wrong_words:
+        st.info("現在、復習が必要な間違えた単語はありません！素晴らしいです！")
+    else:
+        st.write(f"現在、復習リストに **{len(st.session_state.wrong_words)} 語** 登録されています。")
+        run_quiz("normal", target_words=st.session_state.wrong_words)
+
 elif menu == "単語を追加する":
     st.subheader("➕ 新しい単語の追加")
     new_eng = st.text_input("英語 / 熟語").strip().lower()
@@ -840,6 +926,7 @@ elif menu == "単語を追加する":
     if st.button("追加する"):
         if new_eng and new_jp:
             st.session_state.vocabulary[new_eng] = new_jp
+            save_data()
             st.success(f"「{new_eng} : {new_jp}」を追加しました！")
             
             if new_eng in related_vocabulary_db:
@@ -848,6 +935,7 @@ elif menu == "単語を追加する":
                     if r_eng not in st.session_state.vocabulary:
                         if st.button(f"追加: {r_eng} ({r_jp})", key=f"add_rel_{r_eng}"):
                             st.session_state.vocabulary[r_eng] = r_jp
+                            save_data()
                             st.success(f"「{r_eng}」も追加しました！")
                             st.rerun()
         else:
@@ -860,6 +948,9 @@ elif menu == "登録単語の一覧・削除":
         col1.write(f"**{eng}** : {jp}")
         if col2.button("削除", key=f"del_{eng}"):
             del st.session_state.vocabulary[eng]
+            if eng in st.session_state.wrong_words:
+                st.session_state.wrong_words.remove(eng)
+            save_data()
             st.rerun()
 
 elif menu == "成績・スタッツ":
@@ -872,3 +963,4 @@ elif menu == "成績・スタッツ":
     st.write(f"総解答回数: **{total} 回**")
     st.write(f"累計正解数: **{correct} 回**")
     st.write(f"正答率: **{acc:.1f} %**")
+    st.write(f"復習リスト（苦手な単語）: **{len(st.session_state.wrong_words)} 語**")
