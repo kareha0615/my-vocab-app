@@ -2,6 +2,7 @@ import json
 import os
 import random
 from datetime import date, timedelta
+import calendar
 import streamlit as st
 
 # ページ設定
@@ -632,6 +633,34 @@ if menu == "ホーム（メイン）":
         else:
             st.info("本日のスタンプはすでに獲得済みです！")
 
+    # スタンプカレンダーの表示
+    st.markdown("### 📅 学習スタンプカレンダー")
+    now = date.today()
+    cal = calendar.monthcalendar(now.year, now.month)
+    month_name = now.strftime("%Y年 %m月")
+    
+    st.write(f"**{month_name}**")
+    
+    # 曜日ヘッダー
+    cols = st.columns(7)
+    days_of_week = ["月", "火", "水", "木", "金", "土", "日"]
+    for i, d in enumerate(days_of_week):
+        cols[i].markdown(f"<div style='text-align: center; font-weight: bold;'>{d}</div>", unsafe_allow_html=True)
+        
+    stamped_set = set(st.session_state.stamped_dates)
+    
+    for week in cal:
+        cols = st.columns(7)
+        for i, day in enumerate(week):
+            if day == 0:
+                cols[i].markdown("<div style='text-align: center; color: #ccc;'>-</div>", unsafe_allow_html=True)
+            else:
+                d_str = f"{now.year}-{now.month:02d}-{day:02d}"
+                if d_str in stamped_set:
+                    cols[i].markdown(f"<div style='text-align: center; background-color: #d1e7dd; border-radius: 4px; padding: 4px;'>🌟<br><small>{day}</small></div>", unsafe_allow_html=True)
+                else:
+                    cols[i].markdown(f"<div style='text-align: center; padding: 4px;'>{day}</div>", unsafe_allow_html=True)
+
     # 豆知識・スラングカード表示
     unlocked_topics = [t for t in SLANG_TRIVIA_DB if cur_tier["level"] >= t["required_level"]]
     if unlocked_topics:
@@ -813,7 +842,6 @@ elif menu == "単語を追加する":
             st.session_state.vocabulary[new_eng] = new_jp
             st.success(f"「{new_eng} : {new_jp}」を追加しました！")
             
-            # 関連語の自動提案
             if new_eng in related_vocabulary_db:
                 st.info("💡 この単語に関連する派生語・類義語があります！")
                 for r_eng, r_jp in related_vocabulary_db[new_eng]:
