@@ -4,6 +4,7 @@ import random
 from datetime import date, timedelta
 import calendar
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ページ設定
 st.set_page_config(page_title="英単語アプリ", page_icon="📚", layout="centered")
@@ -55,6 +56,56 @@ def save_data():
     }
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
+
+# ── 効果音を鳴らすJavaScript関数 ──
+def play_sound(sound_type):
+    sound_js = f"""
+    <script>
+    try {{
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playTone(freq, type, duration, delay = 0) {{
+            setTimeout(() => {{
+                if (audioCtx.state === 'suspended') {{
+                    audioCtx.resume();
+                }}
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.value = freq;
+                
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            }}, delay);
+        }}
+
+        const type = "{sound_type}";
+        if (type === "click") {{
+            playTone(600, 'sine', 0.05);
+        }} else if (type === "correct") {{
+            playTone(523.25, 'sine', 0.15, 0);       // ド
+            playTone(659.25, 'sine', 0.25, 120);     // ミ
+        }} else if (type === "wrong") {{
+            playTone(150, 'sawtooth', 0.2, 0);
+            playTone(110, 'sawtooth', 0.25, 150);
+        }} else if (type === "stamp") {{
+            playTone(440, 'triangle', 0.15, 0);      // ラ
+            playTone(554.37, 'triangle', 0.15, 120); // 嬰ハ
+            playTone(659.25, 'triangle', 0.15, 240); // ミ
+            playTone(880, 'triangle', 0.4, 360);     // 高いラ
+        }}
+    }} catch(e) {{
+        console.log(e);
+    }}
+    </script>
+    """
+    components.html(sound_js, height=0, width=0)
 
 # 称号・ランク定義
 RANK_TIERS = [
@@ -258,7 +309,7 @@ EXAMPLE_SENTENCES = {
     "latest": ("She always buys the (   ) smartphone.", "彼女はいつも最新のスマートフォンを買います。"),
     "ancient": ("We studied (   ) Egypt in history class.", "歴史の授業で古代エジプトを学びました。"),
     "antique": ("My grandmother collects (   ) clocks.", "祖母は骨董の時計を集めています。"),
-    "historic": ("Today is a (   ) day for our town.", "今日は私たちの町にとって歴史的な日です。"),
+    "historic": ("Today is a (   ) day for our town.", "今天是私たちの町にとって歴史的な日です。"),
     "traditional": ("Kimono is a (   ) Japanese dress.", "着物は日本の伝統的な衣装です。"),
     "think": ("I (   ) it will rain tomorrow.", "明日は雨が降ると思います。"),
     "consider": ("Please (   ) my offer carefully.", "私の申し出をよく考えてください。"),
@@ -384,7 +435,7 @@ EXAMPLE_SENTENCES = {
     "nature": ("I love walking in (   ) on weekends.", "週末に自然の中を歩くのが大好きです。"),
     "ecology": ("She studies marine (   ) at university.", "彼女は大学で海洋生態学を学んでいます。"),
     "pollution": ("Air (   ) is a big problem in large cities.", "大気汚染は大都市における大きな問題です。"),
-    "climate": ("This region has a mild and pleasant (   ).", "この地域は温暖で快適な気候です。"),
+    "climate": ("This region has a mild and pleasant (   ).", "その地域は温暖で快適な気候です。"),
     "international": ("English is an (   ) language.", "英語は国際的な言語です。"),
     "worldwide": ("The singer has millions of fans (   ).", "その歌手には世界中に何百万ものファンがいます。"),
     "universal": ("Music is often called a (   ) language.", "音楽は普遍的な言語と呼ばれます。"),
@@ -562,7 +613,7 @@ RELATED_WORD_GROUPS = [
     [("turn up", "現れる"), ("appear", "現れる"), ("arrive", "到着する"), ("show up", "姿を現す")],
     [("get over", "乗り越える"), ("overcome", "克服する"), ("recover from", "回復する")],
     [("depend on", "次第である"), ("rely on", "頼る"), ("count on", "当てにする"), ("trust", "信頼する")],
-    [("run out of", "切らす"), ("exhaust", "使い果たす"), ("consume", "消費する")],
+    [("run out of", "切らす"), ("exhaust", "使い果たする"), ("consume", "消費する")],
     [("keep up with", "ついていく"), ("catch up with", "追いつく"), ("keep pace with", "歩調を合わせる")]
 ]
 
@@ -577,7 +628,7 @@ def build_related_db(groups):
 
 related_vocabulary_db = build_related_db(RELATED_WORD_GROUPS)
 
-# ── セッション状態の初期化（ファイルから読み込み ＆ 安全装置） ──
+# ── セッション状態の初期化 ──
 if "vocabulary" not in st.session_state:
     vocab, stamps, answered, correct, wrongs = load_data()
     st.session_state.vocabulary = vocab
@@ -657,6 +708,7 @@ if menu == "ホーム（メイン）":
     """, unsafe_allow_html=True)
 
     if st.button("本日のスタンプを獲得する（学習完了）", use_container_width=True):
+        play_sound("stamp")
         today_str = date.today().isoformat()
         if today_str not in st.session_state.stamped_dates:
             st.session_state.stamped_dates.append(today_str)
@@ -713,22 +765,25 @@ if menu == "ホーム（メイン）":
         col1, col2 = st.columns(2)
         with col1:
             if st.button("◀ 前のトピック"):
+                play_sound("click")
                 st.session_state.slang_index = (st.session_state.slang_index - 1) % len(unlocked_topics)
                 st.rerun()
         with col2:
             if st.button("次のトピック ▶"):
+                play_sound("click")
                 st.session_state.slang_index = (st.session_state.slang_index + 1) % len(unlocked_topics)
                 st.rerun()
                 
         t_key = current_topic["title"].lower()
         if t_key not in st.session_state.vocabulary:
             if st.button("＋ このトピックを単語帳に追加する"):
+                play_sound("click")
                 st.session_state.vocabulary[t_key] = current_topic["meaning"].replace("「", "").replace("」", "").split("／")[0]
                 save_data()
                 st.success(f"「{current_topic['title']}」を単語帳に追加しました！")
                 st.rerun()
 
-# ── クイズ処理（共通関数・正誤判定＋間違い直し対応） ──
+# ── クイズ処理 ──
 def run_quiz(quiz_type, target_words=None):
     vocab = st.session_state.vocabulary
     
@@ -776,6 +831,7 @@ def run_quiz(quiz_type, target_words=None):
                     st.error(f"❌ 不正解... 正解は 「{st.session_state.last_correct_ans}」 でした。")
                 
                 if st.button("次へ進む ➔", use_container_width=True):
+                    play_sound("click")
                     del st.session_state.last_result
                     st.session_state.quiz_index += 1
                     st.rerun()
@@ -792,12 +848,14 @@ def run_quiz(quiz_type, target_words=None):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_meaning:
+                            play_sound("correct")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
                             st.session_state.last_result = "correct"
                             if current_word in st.session_state.wrong_words:
                                 st.session_state.wrong_words.remove(current_word)
                         else:
+                            play_sound("wrong")
                             st.session_state.last_result = "wrong"
                             st.session_state.last_correct_ans = f"{current_word.upper()} : {correct_meaning}"
                             if current_word not in st.session_state.wrong_words:
@@ -817,12 +875,14 @@ def run_quiz(quiz_type, target_words=None):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_choice:
+                            play_sound("correct")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
                             st.session_state.last_result = "correct"
                             if current_word in st.session_state.wrong_words:
                                 st.session_state.wrong_words.remove(current_word)
                         else:
+                            play_sound("wrong")
                             st.session_state.last_result = "wrong"
                             st.session_state.last_correct_ans = f"{correct_choice}"
                             if current_word not in st.session_state.wrong_words:
@@ -834,14 +894,17 @@ def run_quiz(quiz_type, target_words=None):
                 st.markdown(f"### 意味: {correct_meaning}")
                 user_input = st.text_input("英単語を入力してください（半角）", key=f"spell_{idx}")
                 if st.button("回答する"):
+                    play_sound("click")
                     st.session_state.stats_total_answered += 1
                     if user_input.strip().lower() == current_word.lower():
+                        play_sound("correct")
                         st.session_state.quiz_score += 1
                         st.session_state.stats_total_correct += 1
                         st.session_state.last_result = "correct"
                         if current_word in st.session_state.wrong_words:
                             st.session_state.wrong_words.remove(current_word)
                     else:
+                        play_sound("wrong")
                         st.session_state.last_result = "wrong"
                         st.session_state.last_correct_ans = f"{current_word.upper()}"
                         if current_word not in st.session_state.wrong_words:
@@ -864,12 +927,14 @@ def run_quiz(quiz_type, target_words=None):
                     if st.button(choice, use_container_width=True):
                         st.session_state.stats_total_answered += 1
                         if choice == correct_choice:
+                            play_sound("correct")
                             st.session_state.quiz_score += 1
                             st.session_state.stats_total_correct += 1
                             st.session_state.last_result = "correct"
                             if current_word in st.session_state.wrong_words:
                                 st.session_state.wrong_words.remove(current_word)
                         else:
+                            play_sound("wrong")
                             st.session_state.last_result = "wrong"
                             st.session_state.last_correct_ans = f"{correct_choice}"
                             if current_word not in st.session_state.wrong_words:
@@ -886,12 +951,14 @@ def run_quiz(quiz_type, target_words=None):
         
         today_str = date.today().isoformat()
         if today_str not in st.session_state.stamped_dates:
+            play_sound("stamp")
             st.session_state.stamped_dates.append(today_str)
             st.session_state.stamped_dates.sort()
             save_data()
             st.balloons()
 
         if st.button("ホームに戻る"):
+            play_sound("click")
             if "last_result" in st.session_state:
                 del st.session_state.last_result
             st.session_state.quiz_state = None
@@ -931,6 +998,7 @@ elif menu == "単語を追加する":
 
     if submitted:
         if new_eng and new_jp:
+            play_sound("click")
             st.session_state.vocabulary[new_eng] = new_jp
             st.session_state.last_added_word = new_eng
             save_data()
@@ -938,7 +1006,7 @@ elif menu == "単語を追加する":
         else:
             st.error("英語と意味の両方を入力してください。")
 
-    # 関連語の自動提案（セッションに保持した直近追加の単語をベースに表示）
+    # 関連語の自動提案
     last_added = st.session_state.get("last_added_word", None)
     if last_added and last_added in related_vocabulary_db:
         st.markdown("---")
@@ -946,6 +1014,7 @@ elif menu == "単語を追加する":
         for r_eng, r_jp in related_vocabulary_db[last_added]:
             if r_eng not in st.session_state.vocabulary:
                 if st.button(f"追加: {r_eng} ({r_jp})", key=f"add_rel_{r_eng}"):
+                    play_sound("click")
                     st.session_state.vocabulary[r_eng] = r_jp
                     save_data()
                     st.success(f"「{r_eng}」も追加しました！")
@@ -957,6 +1026,7 @@ elif menu == "登録単語の一覧・削除":
         col1, col2 = st.columns([3, 1])
         col1.write(f"**{eng}** : {jp}")
         if col2.button("削除", key=f"del_{eng}"):
+            play_sound("click")
             del st.session_state.vocabulary[eng]
             if eng in st.session_state.wrong_words:
                 st.session_state.wrong_words.remove(eng)
